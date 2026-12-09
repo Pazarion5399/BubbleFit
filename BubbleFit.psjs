@@ -1,4 +1,16 @@
 // BubbleFit.psjs  -  fits TypeR text into speech bubbles (English + Arabic)
+// v2.0 (9 Dec 2026) - hybrid of v1.7 and v1.9, asked by the user: v1.7's margin letters (one «س» per side for Arabic, "SS" for
+//   English) were the closest to the user's own typesetting but a little large, v1.9's "AA" a little small. v2.0 keeps v1.7's
+//   letters with a 25% wider gap (arMarginLetters 1.25, ssScale 1.0): Hayah 0.87 em per side (v1.7 0.70, v1.9 1.04).
+//   Keeps every v1.9 fix (joined-bubble crash, one failing bubble skipped, margin widths in the log). marginText 'AA' = v1.9.
+// v1.9 (9 Dec 2026) - fix: a joined bubble whose lobe map has fewer lobes than labels crashed the whole page
+//   ("Cannot read properties of undefined (reading 'peak')", HellLogin 21 p01/p02) and left every text unfitted. Missing lobes
+//   now count as peak 1, and one failing bubble is logged and skipped instead of stopping the page.
+// v1.8 (9 Dec 2026, QALAM plan s1) - margin letters "AA" for BOTH languages: the gap right and left of every line = the width of
+//   "AA" at the text's own font and size (replaces «س» for Arabic and "SS" for English). It is a setting: marginText / marginScale.
+//   Every measured width is written to the log (__BF_LOG__ layer / bot build log). marginText '' = v1.7 behaviour.
+// v1.7 (20 Nov 2026) - Arabic margin counted in «س» letters: arMarginLetters (default 1 = the width of ONE «س» at the text's own size,
+//   the user's new rule). v1.6 used «سس» x 0.8 = 1.6 «س». English keeps "SS" x ssScale. Centring still comes before size.
 // v1.6 (14 Nov 2026) - centring first: when the text is at the bubble's limit, v1.5 could slide it off-centre (e.g. up towards a joined
 //   bubble) to squeeze in a bigger size. Now it keeps the largest size that still fits EXACTLY on the bubble's centre, giving up to
 //   centreGive (12%) of size for that; only a bubble that cannot hold the text centred at all lets it move.
@@ -526,7 +538,7 @@ BF.detect = function (img, T, cfg, ws, log) {
 BF.lobeIsOpen = function (B, id) {
   if (!B.open) return false;
   B.openCache = B.openCache || {}; if (B.openCache[id] !== undefined) return B.openCache[id];
-  var wm = B.wm, w = wm.w, h = wm.h, lab = B.L.label, D = B.D, win = B.win, W = B.imgW, H = B.imgH, peak = B.L.lobes[id].peak, worst = 0;
+  var wm = B.wm, w = wm.w, h = wm.h, lab = B.L.label, D = B.D, win = B.win, W = B.imgW, H = B.imgH, peak = BF.lobePeak(B, id), worst = 0;
   for (var wy = 1; wy < h - 1; wy++) for (var wx = 1; wx < w - 1; wx++) {
     var i = wy * w + wx; if (lab[i] !== id) continue;
     var fx = wm.ox + wx * wm.f + wm.off, fy = wm.oy + wy * wm.f + wm.off, e = 2 * wm.f;
@@ -544,6 +556,8 @@ BF.inside = function (B, x, y) {
 };
 BF.toW = function (B, x, y) { var wm = B.wm; return [(x - wm.ox - wm.off) / wm.f, (y - wm.oy - wm.off) / wm.f]; };
 BF.toF = function (B, u, v) { var wm = B.wm; return [wm.ox + u * wm.f + wm.off, wm.oy + v * wm.f + wm.off]; };
+
+BF.lobePeak = function (B, id) { var lb = B && B.L && B.L.lobes ? B.L.lobes[id] : null; return (lb && lb.peak) || 1; };   // v1.9
 
 BF.lobeAt = function (B, x, y) {
   var p = BF.toW(B, x, y), wx = Math.round(p[0]), wy = Math.round(p[1]), w = B.wm.w, lab = B.L.label;
@@ -588,7 +602,7 @@ BF.assign = function (B, log) {
 };
 
 BF.prepFit = function (B, T, field, cfg) {
-  var ss = cfg.ssRule && T.ssEm > 0, sidePx = ss ? (cfg.ssScale || 1) * T.ssEm * T.fontPx : 0, vertPx = ss ? cfg.ssVert * sidePx : 0;
+  var ss = cfg.ssRule && T.ssEm > 0, sidePx = ss ? (cfg.marginText ? (cfg.marginScale || 1) : (T.rtl && cfg.arMarginLetters > 0 ? cfg.arMarginLetters / 2 : (cfg.ssScale || 1))) * T.ssEm * T.fontPx : 0, vertPx = ss ? cfg.ssVert * sidePx : 0;   // v1.8: AA
   var f = B.wm.f, pts = BF.inkPoints(T.ink.alpha, T.ink.w, T.ink.h, f, ss ? 420 : 260, T.cx - T.ink.ox, T.cy - T.ink.oy, sidePx, vertPx);
   if (!pts) return null;
   var soft = (cfg.useSoft === false ? 0 : (B.soft || 0)), padMinA = (cfg.padMinEm || 0.08) * T.fontPx / f;
@@ -612,19 +626,21 @@ BF.plan = function (img, texts, cfg, log) {
     if (B) { B.imgW = img.w; B.imgH = img.h; B.members.push(T); bubbles.push(B); }
   });
   bubbles.forEach(function (B) {
+   try {
     BF.assign(B, log).forEach(function (pr) {
       var T = pr[0], field = pr[1];
       if (!T.target || !T.ink) return;
       if (field.lobeIds && field.lobeIds.length === 1 && field.lobeIds[0] < 1000 && BF.lobeIsOpen(B, field.lobeIds[0])) { if (log) log.push(T.id + ' not inside a closed bubble - left as is'); return; }
       var w0c = BF.toW(B, T.cx, T.cy), wi0c = Math.round(w0c[1]) * B.wm.w + Math.round(w0c[0]), lid0c = BF.lobeAt(B, T.cx, T.cy);
-      var depth = (wi0c >= 0 && wi0c < B.D.length ? B.D[wi0c] : 0) / (B.L.lobes[lid0c].peak || 1);
+      var depth = (wi0c >= 0 && wi0c < B.D.length ? B.D[wi0c] : 0) / BF.lobePeak(B, lid0c);
       if (depth < (cfg.minDepth || 0.35)) { if (log) log.push((T.name || T.id) + ' is not inside a bubble here - left as is'); return; }
       var J = BF.prepFit(B, T, field, cfg);
       if (J) { J.maxPx = (J.ss ? cfg.ssFill : cfg.fill) * J.sFit * T.fontPx; jobs.push(J);
         if (cfg.analyze) { var f0 = BF.makeFitter(field, BF.inkPoints(T.ink.alpha, T.ink.w, T.ink.h, B.wm.f, 260, T.cx - T.ink.ox, T.cy - T.ink.oy), 0, 0), w0 = BF.toW(B, T.cx, T.cy);
-          var wi0 = Math.round(w0[1]) * B.wm.w + Math.round(w0[0]), lid0 = BF.lobeAt(B, T.cx, T.cy); J.an = { cRel: (B.D[wi0] || 0) / B.L.lobes[lid0].peak, userEm: f0.margin(w0[0], w0[1], 1, -1e9) * B.wm.f / T.fontPx, fit0: f0.maxScale(3.0), sFit: J.sFit, f: B.wm.f, maxD: field.maxD * B.wm.f / T.fontPx }; T.an = J.an; } }
+          var wi0 = Math.round(w0[1]) * B.wm.w + Math.round(w0[0]), lid0 = BF.lobeAt(B, T.cx, T.cy); J.an = { cRel: (B.D[wi0] || 0) / BF.lobePeak(B, lid0), userEm: f0.margin(w0[0], w0[1], 1, -1e9) * B.wm.f / T.fontPx, fit0: f0.maxScale(3.0), sFit: J.sFit, f: B.wm.f, maxD: field.maxD * B.wm.f / T.fontPx }; T.an = J.an; } }
       else if (log) log.push(T.id + ' no ink');
     });
+   } catch (eB) { if (log) log.push('ERROR one bubble skipped: ' + eB.message); }   // v1.9
   });
   // one common size per font: the typical best size on the page; small bubbles shrink only as much as needed
   var groups = {};
@@ -662,12 +678,16 @@ BF.plan = function (img, texts, cfg, log) {
     J.plan.scale = s; J.plan.sFit = J.sFit; J.plan.x = full[0]; J.plan.y = full[1]; J.plan.exact = pos.exact; J.plan.oval = !!J.field.oval;
   }
   jobs.forEach(function (J) {
+   try {
     var z = sizeFor(J, target[J.T.fontKey || '?']);
     setPlan(J, z.s, z.fz.place(z.s, J.field.cx, J.field.cy, cfg.placeKeep || 0));
+   } catch (eJ) { if (log) log.push('ERROR ' + (J.T.name || J.T.id) + ' left as is: ' + eJ.message); J.plan = null; }   // v1.9
   });
+  jobs = jobs.filter(function (J) { return !!J.plan; });     // v1.9: a text that failed is left as is, the others still fit
   // texts of one joined bubble must not touch where the ovals overlap: the later one (reading order) steps aside / shrinks
   var byB = []; jobs.forEach(function (J) { var k = bubbles.indexOf(J.B); (byB[k] = byB[k] || []).push(J); });
   byB.forEach(function (arr) {
+   try {
     if (!arr || arr.length < 2) return;
     for (var a = 0; a < arr.length; a++) for (var b = a + 1; b < arr.length; b++) {
       var P = arr[a], Q = arr[b], f = P.B.wm.f;
@@ -685,6 +705,7 @@ BF.plan = function (img, texts, cfg, log) {
       setPlan(Q, s2, z.fz.place(s2, F.cx, F.cy, 0));
       if (log) log.push((Q.T.name || Q.T.id) + ': kept clear of the text next to it');
     }
+   } catch (eS) { if (log) log.push('ERROR joined-bubble spacing skipped: ' + eS.message); }   // v1.9
   });
   jobs.forEach(function (J) {
     var r = J.plan, T = J.T; plans.push(r);
@@ -701,10 +722,13 @@ if (typeof module !== 'undefined') module.exports = BF;
 //  - Select some text layers to fit only those, or select nothing / a non-text layer to fit the whole page.
 //  - One Ctrl+Z undoes everything.  Text that is not inside a closed bubble (SFX, text on art) is left alone.
 var SETTINGS = {
+  marginText: '',     // v2.0: '' = the hybrid below (v1.7's letters, wider gap); 'AA' = v1.9. v1.8: the imagined letters right and left of every line, Arabic AND English ('' = v1.7: «س» for Arabic, SS for English)
+  marginScale: 1.0,   // v1.8: how much of their measured width counts (1.0 = the full width of "AA"; change it if your measured gaps differ)
   ssRule: true,       // v1.3: the margin right and left of every line = the width of "SS" (English) / "سس" (Arabic) at the text's own size
   centreGive: 0.12,   // v1.6: give up to 12% of the size to keep the text exactly centred in its bubble (0 = v1.5 behaviour)
   pageBand: 0.05,     // v1.5 reader's view: same font = same size on the page, within +-5% (your own pages). -1 = off (v1.4 behaviour)
-  ssScale: 0.8,       // v1.4: the imagined SS / سس counts at 80% of its measured width (matches your own pages: ~1.1 em per side)
+  arMarginLetters: 1.25, // v2.0 hybrid (v1.7 used 1). v1.7: Arabic side margin = this many «س» widths at the text's own size (1 = new rule; 1.6 = v1.6; your older pages ~2)
+  ssScale: 1.0,       // v2.0 hybrid for English: the full width of "SS" (v1.7 used 0.8). v1.4: the imagined SS / سس counts at 80% of its measured width (matches your own pages: ~1.1 em per side)
   ssVert: 0.15,       // top and bottom gap = this part of the SS width (v1.4: 0.15; v1.3 used 0.5 and made text too small)
   ssTouchEm: 0.04,    // the imagined SS letters may come this close to the bubble line, never touching it
   ssFill: 1.0,        // fill the bubble right up to the SS margin (not smaller)
@@ -767,15 +791,16 @@ function bpErr(res) { if (!res) return ''; for (var i = 0; i < res.length; i++) 
 var SS_CACHE = {};
 // v1.3: width of "SS" / "سس" in this font, as a fraction of the font size (measured once per font with a temporary text layer)
 async function ssEm(doc, font, rtl, res, log) {
-  var key = font + (rtl ? '|ar' : '|en'); if (SS_CACHE[key] !== undefined) return SS_CACHE[key];
-  var em = rtl ? 0.9 : 1.1, txt = rtl ? '\u0633\u0633' : 'SS';
+  var mt = SETTINGS.marginText || '';
+  var key = font + (rtl ? '|ar' : '|en') + '|' + mt; if (SS_CACHE[key] !== undefined) return SS_CACHE[key];
+  var em = mt ? 1.3 : (rtl ? 0.9 : 1.1), txt = mt ? mt : (rtl ? '\u0633\u0633' : 'SS');
   try {
     await bp({ _obj: 'make', _target: [{ _ref: 'textLayer' }], using: { _obj: 'textLayer', textKey: txt, textClickPoint: { _obj: 'paint', horizontal: { _unit: 'percentUnit', _value: 1 }, vertical: { _unit: 'percentUnit', _value: 1 } },
       textStyleRange: [{ _obj: 'textStyleRange', from: 0, to: txt.length, textStyle: { _obj: 'textStyle', fontPostScriptName: font, size: { _unit: 'pointsUnit', _value: 100 } } }] }, _options: { dialogOptions: 'dontDisplay' } });
     var L = doc.activeLayers[0], b = L.boundsNoEffects, w = b.right - b.left;
     if (w > 0) em = w / (100 * res / 72);
     await bp({ _obj: 'delete', _target: [{ _ref: 'layer', _id: L.id }], _options: { dialogOptions: 'dontDisplay' } });
-    log.push('SS width ' + font + (rtl ? ' (سس)' : ' (SS)') + ' = ' + em.toFixed(2) + ' em (measured)');
+    log.push('margin width ' + font + ' (' + txt + ') = ' + em.toFixed(2) + ' em (measured)');
   } catch (e) { log.push('SS width ' + font + ': not measured (' + e.message + ') - using ' + em + ' em'); }
   SS_CACHE[key] = em; return em;
 }

@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.0 (9 Dec 2026)
+- **Hybrid margin: v1.7's letters with a slightly wider gap.** v1.7 (one «س» per side for Arabic, "SS" x 0.8 for English) was the closest to the editor's own typesetting but a little large; v1.9 ("AA") a little small. v2.0 keeps v1.7's letters with a 25% wider gap: `arMarginLetters` 1.25 (Hayah: 0.87 em per side; v1.7 0.70 em, v1.9 1.04 em) and `ssScale` 1.0 for English.
+- Measured on the same 3 pages and 38 texts (Damn Reincarnation 87): text height 0.95x of v1.7 (0.92x-1.00x; v1.9 was 0.88x), same centres (0.5 px), 36 of 36 fitted, no crash.
+- Keeps every v1.8 / v1.9 fix. `marginText: 'AA'` switches back to the v1.9 rule.
+
+## v1.9 (9 Dec 2026)
+- **Fix:** a joined bubble whose lobe map had fewer lobes than labels crashed the whole page ("Cannot read properties of undefined (reading 'peak')") and left every text unfitted. Missing lobes now count as peak 1, and one failing bubble is logged and skipped instead of stopping the page. On 4 HellLogin pages: 0 -> 53 texts fitted.
+
+## v1.8 (9 Dec 2026)
+- Margin letters are a setting: `marginText` / `marginScale` ("AA" = the width of "AA" at the text's own font and size, both languages). Every measured width is written to the log.
+
+## v1.7 (20 Nov 2026)
+- Arabic margin counted in «س» letters: `arMarginLetters` (1 = the width of one «س» at the text's own size). v1.6 used «سس» x 0.8.
+
 ## v1.6 (14 Nov 2026)
 - **Centring first.** v1.5 could slide a text off the bubble's centre to fit a slightly bigger size (seen on a joined bubble: 22 px above centre). Now BubbleFit keeps the largest size that fits exactly on the centre, giving up to 12% of size for it (`centreGive`, 0 = old behaviour). Same bubble: 22 px off → 4 px off, size 57 → 56 px. On two test pages 23 texts were re-centred, most losing 0–2 px.
 
